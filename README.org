@@ -1,0 +1,160 @@
+#+TITLE: Überholsimulator Fahrrad (VR)
+#+LANGUAGE: de
+
+Eine Virtual-Reality-Simulation, die erlebbar macht, wie sich Überholvorgänge mit
+unterschiedlichem Seitenabstand für Radfahrende anfühlen. Du sitzt auf deinem echten
+Fahrrad auf einer Rolle, trägst eine VR-Brille und wirst von Pkw, Transportern, Bussen
+und Sattelzügen überholt, mit genau eingestelltem Seitenabstand, auf der Landstraße
+oder in der Stadt.
+
+Die Simulation ist eine einzige Webseite (Three.js + WebXR). Sie läuft direkt im Browser
+der Meta Quest, auch auf der Quest 1, ohne Installation und ohne Entwicklermodus. Daher ist eine Internetverbindung erforderlich.
+
+[[file:screenshot.png]]
+
+* Funktionen
+- *Zwei Umgebungen:* Landstraße mit Leitpfosten, Bäumen und Gegenverkehr sowie Stadt mit
+  Parkstreifen, parkenden Autos, Gehwegen, Häusern und Laternen.
+- *Vier Fahrzeugtypen in realistischer Größe:* Pkw (2,05 m breit mit Spiegeln),
+  Transporter (2,40 m), Bus (2,95 m) und Sattelzug (3,00 m). Pkw und Transporter nutzen
+  3D-Modelle aus dem Kenney Car Kit, Bus und Sattelzug sind eigene Modelle.
+- *Seitenabstand frei einstellbar* von wenigen Zentimetern bis mehrere Meter.
+- *Fahrweise:* =normal= (schert früh aus) oder =knapp= (schert kurz vor dir aus und gleich
+  wieder ein).
+- *Gegenverkehr beim Überholen:* Das entgegenkommende Fahrzeug bleibt in seiner Spur, der
+  Überholer quetscht sich durch. So wird sichtbar, warum der gesetzliche Abstand dabei
+  nicht einzuhalten ist.
+- *Räumlicher Klang:* Reifen- und Motorgeräusch mit Doppler-Effekt sowie leiser Fahrtwind.
+- *Lenker im Blickfeld:* Das linke Lenkerende ist gelb markiert und ist der Messpunkt.
+- *Protokoll:* Jede Überholung wird mit Fahrzeug, Tempo, Soll- und Ist-Abstand
+  aufgezeichnet und lässt sich als CSV kopieren.
+- *Szenario-Editor* direkt auf der Seite (JSON, wird im Browser gespeichert).
+
+* Szenarien
+| Nr. | Szenario                           | Inhalt                                                       |
+|-----+------------------------------------+--------------------------------------------------------------|
+|   1 | Landstraße – zufällig              | Pkw/Transporter 100 km/h, Lkw/Bus 80 km/h, Abstand zufällig  |
+|   2 | Stadt – zufällig                   | alle Fahrzeuge 50 km/h, Abstand zufällig                     |
+|   3 | Landstraße – Gegenverkehr          | Überholen trotz Gegenverkehr, deutlich unter 2 m             |
+|   4 | Stadt – Gegenverkehr               | Überholen trotz Gegenverkehr, deutlich unter 1,5 m           |
+| 5–7 | Landstraße – Abstände Pkw/Lkw/Bus  | Testreihe 5, 10, 20, 30, 75 cm, 1, 1,25, 1,5, 2, 2,5 m       |
+|8–10 | Stadt – Abstände Pkw/Lkw/Bus       | dieselbe Testreihe in der Stadt                              |
+
+Straßenmaße: Landstraße 2 × 3,25 m Fahrstreifen plus 0,5 m Rand, Stadt 2 × 3,0 m plus je
+2 m Parkstreifen. Die Radfahrerin bzw. der Radfahrer fährt auf der Landstraße 0,6 m und in
+der Stadt 1,0 m vom rechten Rand bzw. von den parkenden Autos entfernt.
+
+* Installation
+WebXR funktioniert nur über eine *https*-Adresse. Die Seite braucht keine Serverfunktionen,
+jeder normale Webspace oder GitHub Pages reicht.
+
+** Dateien
+#+begin_example
+index.html
+modelle/
+  sedan.glb  suv.glb  hatchback-sports.glb  taxi.glb
+  sedan-sports.glb  suv-luxury.glb  van.glb  delivery.glb
+  Textures/colormap.png
+  Kenney-License.txt
+#+end_example
+
+Der Ordner =modelle/= muss neben =index.html= liegen. Fehlt er, verwendet die Seite
+automatisch einfache Formen für Fahrzeuge.
+
+** Über GitHub Pages
+1. Dateien in dieses Repository legen (Wurzelverzeichnis).
+2. /Settings → Pages → Source: Deploy from a branch → Branch: main, Ordner: / (root) → Save/.
+3. Nach etwa einer Minute ist die Seite unter =https://<name>.github.io/<repository>/=
+   erreichbar.
+
+** Auf eigenem Webspace
+Dateien per FTP in einen Ordner hochladen, z. B. =https://example.com/rad/=. Ein gültiges
+SSL-Zertifikat (z. B. Let's Encrypt) ist nötig.
+
+** In der Quest starten
+1. Adresse im Quest-Browser öffnen und als Lesezeichen speichern.
+2. Aufs Rad setzen, geradeaus schauen und „In VR starten“ tippen.
+3. Die Sicht zentriert sich nach 1,5 Sekunden automatisch mittig über dem Lenker.
+
+* Bedienung
+| Aktion                         | Quest-Controller          | Tastatur (PC)        |
+|--------------------------------+---------------------------+----------------------|
+| Nächstes Szenario              | A                         | 1–9, 0               |
+| Nächste Überholung sofort      | B                         | Leertaste            |
+| Pause (keine neuen Fahrzeuge)  | X                         | P                    |
+| Sicht zentrieren               | Y / rechten Stick drücken | –                    |
+| Tempo ändern                   | rechter Stick hoch/runter | Pfeil hoch/runter    |
+| Umschauen                      | Kopf drehen               | Pfeil links/rechts, Maus ziehen |
+
+Am PC ohne VR-Brille läuft die Simulation als Vorschau im Browserfenster.
+
+* Einstellungen
+Alle Werte lassen sich auf der Seite unter „Szenarien bearbeiten“ ändern.
+
+** Allgemein
+| Schlüssel               | Standard | Bedeutung                                       |
+|-------------------------+----------+-------------------------------------------------|
+| =augenhoehe_m=          |     1,60 | Augenhöhe über der Straße                       |
+| =lenker_breite_m=       |     0,60 | Lenkerbreite, bestimmt den Messpunkt            |
+| =lenker_vorne_m=        |     0,80 | Abstand Lenker vor den Augen                    |
+| =lenker_unten_m=        |     0,45 | Abstand Lenker unter den Augen                  |
+| =rad_kmh=               |       20 | eigenes Tempo (kein Sensor nötig)               |
+| =rad_kmh_max=           |       40 | Höchsttempo für die Tempo-Regelung              |
+| =fahrtwind_lautstaerke= |      0,5 | Lautstärke Fahrtwind, 0 = aus                   |
+
+** Pro Szenario
+| Schlüssel               | Bedeutung                                                    |
+|-------------------------+--------------------------------------------------------------|
+| =typ=                   | =landstrasse= oder =stadt=                                   |
+| =fahrstreifen_breite_m= | Breite eines Fahrstreifens                                   |
+| =rad_abstand_rand_m=    | Abstand Radmitte zum rechten Rand bzw. zu parkenden Autos    |
+| =sichtweite_m=          | Sichtweite (kleiner = flüssiger auf schwacher Hardware)      |
+| =gegenverkehr=          | zufälliger Gegenverkehr ein/aus                              |
+| =parken_links=          | parkende Autos auf der Gegenseite (Stadt)                    |
+
+** Überholungen (=ueberholungen=)
+| Schlüssel                       | Bedeutung                                                  |
+|---------------------------------+------------------------------------------------------------|
+| =modus=                         | =zufall= oder =sequenz=                                    |
+| =fahrzeuge=                     | Gewichtung im Zufallsmodus, z. B. ={"pkw": 6, "lkw": 2}=    |
+| =kmh_je_fahrzeug=               | Tempo je Fahrzeugtyp                                       |
+| =abstand_liste=                 | Abstände (m), aus denen zufällig gewählt wird              |
+| =liste=                         | Testreihe: Einträge mit =fahrzeug=, =abstand_m=, optional =kmh=, =verhalten= |
+| =pause_s=                       | Pause zwischen Überholungen =[min, max]=                   |
+| =verhalten=                     | Gewichtung =normal= / =knapp=                              |
+| =gegenverkehr_beim_ueberholen=  | Gegenverkehr kommt genau beim Überholen                    |
+
+* Wie der Abstand gemessen wird
+Der Seitenabstand ist die Strecke vom linken Lenkerende bis zur rechtesten Kante des
+Fahrzeugs, *einschließlich Außenspiegel*. Der tatsächlich gefahrene kleinste Abstand wird
+bei jeder Überholung gemessen und im Protokoll neben dem Sollwert angezeigt.
+
+Zum Vergleich: In Deutschland schreibt die StVO beim Überholen von Radfahrenden
+innerorts mindestens 1,5 m und außerorts mindestens 2 m vor, in Österreich die StVO
+innerorts 1,5 m und außerorts 2 m (bei höchstens 30 km/h Überholgeschwindigkeit sind
+geringere Abstände zulässig).
+
+* Sicherheit
+- *Keine freien Rollen* (Rad steht lose auf drei Walzen) mit VR-Brille verwenden. Nur
+  Rollentrainer, bei denen das Rad fest eingespannt ist sollten verwendet werden.
+- Bei Schwindel oder Übelkeit sofort die Brille absetzen.
+- Die Simulation bewegt die Kamera nie selbst seitlich, nur die Welt fährt vorbei.
+
+* Technik
+- Eine einzelne Datei =index.html=, Three.js r147 und GLTFLoader vom CDN.
+- WebXR (=immersive-vr=, Referenzraum =local=), läuft im Meta-Quest-Browser.
+- Der Fahrer steht still, die Welt bewegt sich (keine Rechenungenauigkeiten bei langen Fahrten).
+- Umgebung über instanzierte Meshes, damit die Quest 1 flüssig bleibt.
+- Geräusche werden beim Start mit der Web Audio API erzeugt, es gibt keine Audiodateien.
+
+Getestet am PC (Chrome) und auf der Meta Quest 1 im Quest-Browser.
+
+* Lizenz
+Dieses Projekt steht unter der [[https://opensource.org/license/mit][MIT-Lizenz]]. Du darfst es frei nutzen,
+verändern und weitergeben, auch kommerziell, solange der Copyright-Hinweis erhalten bleibt.
+Details in =LICENSE=.
+
+* Danksagung und Lizenzen
+- Fahrzeugmodelle Pkw und Transporter: [[https://kenney.nl/assets/car-kit][Car Kit]] von Kenney
+  (www.kenney.nl), Lizenz CC0, siehe =modelle/Kenney-License.txt=.
+- [[https://threejs.org][Three.js]], MIT-Lizenz.

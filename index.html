@@ -1,0 +1,925 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Überholsimulation Rad</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: sachliches Werkstatt-Werkzeug, kurze klare Ansagen
+   IDEA: Fahrradcomputer am Lenker neben einem Verkehrsschild
+   PICTURE: die laufende 3D-Straße selbst, groß oben
+   COLOUR and TYPE: Asphalt-Dunkel, Verkehrszeichen-Blau, Warn-Gelb; Barlow (DIN-artig)
+   LAYOUT: Simulation links groß, Bedienung rechts, darunter Protokoll und Szenario-Editor */
+:root{color-scheme:light dark;--bg:light-dark(#f4f5f6,#15181b);--card:light-dark(#ffffff,#1e2226);--ink:light-dark(#16191c,#eef0f2);--mute:light-dark(#5b636b,#a3acb5);--line:light-dark(#d9dde1,#33393f);--blue:#0b5fae;--yel:#ffcc00}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,"Segoe UI",Roboto,Arial,sans-serif;overflow-x:clip}
+.band{padding:clamp(16px,3vw,32px) max(4vw,16px);max-width:1400px;margin:0 auto}
+h1{font-size:clamp(28px,4vw,40px);line-height:1.05;margin:0 0 4px;font-weight:700;text-wrap:balance}
+h2{font-size:22px;margin:0 0 10px}
+p{margin:0 0 8px}.mute{color:var(--mute)}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:20px;align-items:start}
+@media(max-width:900px){.grid{grid-template-columns:minmax(0,1fr)}}
+#view{position:relative;aspect-ratio:16/9;min-height:300px;background:#9cc3e8;border-radius:10px;overflow:hidden}
+#view canvas{position:absolute;inset:0;width:100%!important;height:100%!important;touch-action:none}
+#hud{position:absolute;left:12px;bottom:12px;background:rgba(10,12,14,.78);color:#fff8d0;padding:8px 12px;border-radius:8px;font-weight:600;white-space:pre;font-size:16px;pointer-events:none}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;display:grid;gap:14px}
+button{font:inherit;font-weight:600;min-height:44px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:8px 14px;cursor:pointer}
+button:focus-visible,textarea:focus-visible,input:focus-visible{outline:3px solid var(--yel);outline-offset:2px}
+button.pri{background:var(--blue);color:#fff;border-color:var(--blue);font-size:20px;min-height:56px}
+button.on{background:var(--yel);color:#16191c;border-color:#d4a900}
+button:disabled{opacity:.5;cursor:not-allowed}
+#scs{display:grid;gap:8px}#scs button{text-align:left}
+.row{display:flex;gap:8px;flex-wrap:wrap}.row button{flex:1}
+label{font-weight:600;display:flex;justify-content:space-between}
+input[type=range]{width:100%;height:32px;accent-color:var(--blue)}
+#status{font-size:15px;color:var(--mute)}#status.warn{color:light-dark(#9a3b00,#ffb36b)}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.scroll{overflow-x:auto}
+textarea{width:100%;min-height:320px;font:14px/1.4 ui-monospace,Consolas,monospace;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:10px}
+details{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 16px;margin-top:16px}
+summary{font-weight:600;cursor:pointer;min-height:32px}
+.keys td:first-child{font-weight:600;white-space:nowrap}
+</style>
+</head>
+<body>
+<div class="band">
+  <h1>Überholsimulation am Rad</h1>
+  <p class="mute">Pkw, Transporter, Busse und Sattelzüge überholen dich mit genau eingestelltem Seitenabstand. Abstand gemessen vom Lenkerende bis zum Außenspiegel.</p>
+  <div class="grid" style="margin-top:14px">
+    <div>
+      <div id="view"><div id="hud">lädt …</div></div>
+      <p id="status" style="margin-top:8px">Lädt die 3D-Bibliothek …</p>
+    </div>
+    <div class="panel">
+      <button class="pri" id="vr" disabled>In VR starten</button>
+      <div>
+        <h2>Szenario</h2>
+        <div id="scs"></div>
+      </div>
+      <div>
+        <label for="kmh"><span>Dein Tempo</span><span id="kmhv">20 km/h</span></label>
+        <input type="range" id="kmh" min="0" max="40" step="1" value="20">
+      </div>
+      <div class="row">
+        <button id="next">Nächste Überholung</button>
+        <button id="pause">Pause</button>
+      </div>
+      <button id="snd">Ton einschalten</button>
+    </div>
+  </div>
+
+  <div style="margin-top:24px">
+    <div class="row" style="align-items:center;justify-content:space-between">
+      <h2 style="margin:0">Protokoll</h2>
+      <button id="copy" style="flex:none">CSV kopieren</button>
+    </div>
+    <div class="scroll"><table>
+      <thead><tr><th>Uhrzeit</th><th>Szenario</th><th>Fahrzeug</th><th class="n">km/h</th><th>Fahrweise</th><th class="n">Soll</th><th class="n">Ist</th></tr></thead>
+      <tbody id="log"><tr><td colspan="7" class="mute">Noch keine Überholung.</td></tr></tbody>
+    </table></div>
+  </div>
+
+  <details>
+    <summary>Bedienung</summary>
+    <table class="keys"><tbody>
+      <tr><td>Quest: A</td><td>Nächstes Szenario</td></tr>
+      <tr><td>Quest: B</td><td>Nächste Überholung sofort</td></tr>
+      <tr><td>Quest: X</td><td>Pause (keine neuen Fahrzeuge)</td></tr>
+      <tr><td>Quest: rechter Stick</td><td>Tempo hoch/runter</td></tr>
+      <tr><td>Quest: Y oder Stick drücken</td><td>Sicht zentrieren: aufrecht aufs Rad setzen, geradeaus schauen, drücken (passiert beim Start automatisch)</td></tr>
+      <tr><td>PC: 1–9 und 0, Leertaste, P</td><td>Szenario, nächste Überholung, Pause</td></tr>
+      <tr><td>PC: Pfeiltasten / Maus ziehen</td><td>Tempo hoch/runter, umschauen</td></tr>
+    </tbody></table>
+  </details>
+
+  <details>
+    <summary>Szenarien bearbeiten</summary>
+    <p class="mute">Änderungen bleiben in diesem Browser gespeichert. Felder wie in der Anleitung: typ, fahrstreifen_breite_m, rad_abstand_rand_m, gegenverkehr, ueberholungen.</p>
+    <textarea id="cfg" spellcheck="false"></textarea>
+    <div class="row" style="margin-top:8px"><button id="apply">Übernehmen</button><button id="reset">Standard wiederherstellen</button></div>
+    <p id="cfgmsg" class="mute" style="margin-top:8px"></p>
+  </details>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/loaders/GLTFLoader.js"></script>
+<script>
+{
+const $ = s => document.querySelector(s);
+const statusEl = $('#status');
+function setStatus(t, warn) { statusEl.textContent = t; statusEl.className = warn ? 'warn' : ''; }
+
+if (typeof THREE === 'undefined') {
+  setStatus('Die 3D-Bibliothek konnte nicht geladen werden. Internetverbindung prüfen.', true);
+} else {
+
+// ---------------------------------------------------------------- Konfiguration
+const ABSTAENDE = [0.05, 0.1, 0.2, 0.3, 0.75, 1.0, 1.25, 1.5, 2.0, 2.5];
+const TEMPO_LAND = { pkw: 100, transporter: 100, lkw: 80, bus: 80 };
+const TEMPO_STADT = { pkw: 50, transporter: 50, lkw: 50, bus: 50 };
+const LAND = { typ: 'landstrasse', fahrstreifen_breite_m: 3.25, rad_abstand_rand_m: 0.6, sichtweite_m: 220 };
+const STADT = { typ: 'stadt', fahrstreifen_breite_m: 3.0, rad_abstand_rand_m: 1.0, sichtweite_m: 150 };
+const reihe = (fz, pause) => ({ modus: 'sequenz', pause_s: [pause, pause], liste: ABSTAENDE.map(a => ({ fahrzeug: fz, abstand_m: a })) });
+const DEFAULT_CFG = {
+  augenhoehe_m: 1.6, lenker_breite_m: 0.6, lenker_vorne_m: 0.8, lenker_unten_m: 0.45, rad_kmh: 20, rad_kmh_max: 40, rad_anzeigen: true, fahrtwind_lautstaerke: 0.5,
+  szenarien: [
+    { name: 'Landstraße – zufällig', ...LAND, gegenverkehr: true,
+      ueberholungen: { modus: 'zufall', fahrzeuge: { pkw: 6, transporter: 2, lkw: 2, bus: 1 }, kmh_je_fahrzeug: TEMPO_LAND,
+        abstand_liste: ABSTAENDE, pause_s: [6, 14], verhalten: { normal: 3, knapp: 1 } } },
+    { name: 'Stadt – zufällig', ...STADT, gegenverkehr: true,
+      ueberholungen: { modus: 'zufall', fahrzeuge: { pkw: 6, transporter: 2, bus: 1, lkw: 1 }, kmh_je_fahrzeug: TEMPO_STADT,
+        abstand_liste: ABSTAENDE, pause_s: [5, 12], verhalten: { normal: 2, knapp: 1 } } },
+    { name: 'Landstraße – Gegenverkehr (unter 2 m)', ...LAND, gegenverkehr: false,
+      ueberholungen: { modus: 'zufall', gegenverkehr_beim_ueberholen: true, fahrzeuge: { pkw: 5, transporter: 2 },
+        kmh_je_fahrzeug: TEMPO_LAND, abstand_liste: ABSTAENDE.filter(a => a < 2.0), pause_s: [8, 14], verhalten: { knapp: 1 } } },
+    { name: 'Stadt – Gegenverkehr (unter 1,5 m)', ...STADT, gegenverkehr: false,
+      ueberholungen: { modus: 'zufall', gegenverkehr_beim_ueberholen: true, fahrzeuge: { pkw: 1 },
+        kmh_je_fahrzeug: TEMPO_STADT, abstand_liste: ABSTAENDE.filter(a => a < 1.5), pause_s: [7, 12], verhalten: { knapp: 1 } } },
+    { name: 'Landstraße – Abstände Pkw', ...LAND, gegenverkehr: false, ueberholungen: { ...reihe('pkw', 7), kmh_je_fahrzeug: TEMPO_LAND } },
+    { name: 'Landstraße – Abstände Lkw', ...LAND, gegenverkehr: false, ueberholungen: { ...reihe('lkw', 7), kmh_je_fahrzeug: TEMPO_LAND } },
+    { name: 'Landstraße – Abstände Bus', ...LAND, gegenverkehr: false, ueberholungen: { ...reihe('bus', 7), kmh_je_fahrzeug: TEMPO_LAND } },
+    { name: 'Stadt – Abstände Pkw', ...STADT, gegenverkehr: false, ueberholungen: { ...reihe('pkw', 6), kmh_je_fahrzeug: TEMPO_STADT } },
+    { name: 'Stadt – Abstände Lkw', ...STADT, gegenverkehr: false, ueberholungen: { ...reihe('lkw', 6), kmh_je_fahrzeug: TEMPO_STADT } },
+    { name: 'Stadt – Abstände Bus', ...STADT, gegenverkehr: false, ueberholungen: { ...reihe('bus', 6), kmh_je_fahrzeug: TEMPO_STADT } }
+  ]
+};
+const LS_KEY = 'ueberholsim_cfg_v3';
+function loadCfg() {
+  try { const s = localStorage.getItem(LS_KEY); if (s) { const c = JSON.parse(s); if (c && Array.isArray(c.szenarien) && c.szenarien.length) return c; } } catch (e) {}
+  return JSON.parse(JSON.stringify(DEFAULT_CFG));
+}
+let cfg = loadCfg();
+const num = (v, d) => (typeof v === 'number' && isFinite(v)) ? v : d;
+const rand = (a, b) => a + Math.random() * (b - a);
+const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
+
+// ---------------------------------------------------------------- Renderer
+const view = $('#view');
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.xr.enabled = true;
+renderer.xr.setReferenceSpaceType('local');
+view.prepend(renderer.domElement);
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(75, 16 / 9, 0.05, 400);
+const dolly = new THREE.Group();
+// rig verschiebt den Kopf so, dass er mittig über dem Rad sitzt (siehe recenter)
+const rig = new THREE.Group();
+dolly.add(rig);
+rig.add(camera);
+const _Y = new THREE.Vector3(0, 1, 0), _eu = new THREE.Euler();
+function recenter() {
+  if (!renderer.xr.isPresenting) return;
+  _eu.setFromQuaternion(camera.quaternion, 'YXZ');
+  rig.rotation.set(0, -_eu.y, 0);
+  const v = camera.position.clone().applyAxisAngle(_Y, -_eu.y);
+  rig.position.set(-v.x, -v.y, -v.z);
+  showMsg('Sicht zentriert');
+}
+scene.add(dolly);
+scene.add(new THREE.HemisphereLight(0xe8f0f8, 0x667755, 0.85));
+const sun = new THREE.DirectionalLight(0xffffff, 0.55);
+sun.position.set(-30, 50, 25);
+scene.add(sun);
+
+const sizeObs = new ResizeObserver(() => {
+  if (renderer.xr.isPresenting) return;
+  const w = view.clientWidth, h = view.clientHeight;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+});
+sizeObs.observe(view);
+
+const UNIT_BOX = new THREE.BoxGeometry(1, 1, 1);
+const UNIT_CYL = new THREE.CylinderGeometry(1, 1, 1, 10, 1);
+const UNIT_SPH = new THREE.SphereGeometry(1, 8, 5);
+const matCache = new Map();
+function mat(hex) {
+  if (!matCache.has(hex)) matCache.set(hex, new THREE.MeshLambertMaterial({ color: hex }));
+  return matCache.get(hex);
+}
+function box(parent, sx, sy, sz, x, y, z, hex) {
+  const m = new THREE.Mesh(UNIT_BOX, mat(hex));
+  m.scale.set(sx, sy, sz); m.position.set(x, y, z);
+  parent.add(m); return m;
+}
+function wheel(parent, r, x, y, z) {
+  const m = new THREE.Mesh(UNIT_CYL, mat(0x101010));
+  m.scale.set(r, 0.28, r); m.rotation.z = Math.PI / 2; m.position.set(x, y, z);
+  parent.add(m); return m;
+}
+
+// ---------------------------------------------------------------- Welt
+// Fahrer steht bei z = 0, die Welt läuft vorbei. Vorwärts = -z, rechts = +x, Straßenmitte x = 0.
+const TILE = 18, BEHIND = 30;
+const HOUSE = [0xd9ccb3, 0xbf8c73, 0xe6e0d1, 0x99a6b3, 0xccb380, 0xb3bfa6];
+const CARS = [0xcc1a1a, 0x1a3399, 0xe6e6e6, 0x262626, 0x80808c, 0x337340, 0xe6b31a];
+const W = { group: null, scroll: null, tileZ: [], pools: {}, n: 0, lane: 3.5, city: false, viewD: 220, roadHalf: 4 };
+const _m = new THREE.Matrix4(), _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _c = new THREE.Color();
+
+function buildWorld(sc) {
+  if (W.group) { scene.remove(W.group); for (const k in W.pools) W.pools[k].mesh.dispose(); }
+  W.lane = num(sc.fahrstreifen_breite_m, 3.5);
+  W.city = sc.typ === 'stadt';
+  W.viewD = num(sc.sichtweite_m, 200);
+  W.roadHalf = W.lane + (W.city ? 2.0 : 0.5);
+  W.parkLeft = sc.parken_links !== false;
+  const g = new THREE.Group(); scene.add(g); W.group = g;
+  const len = W.viewD + BEHIND + 40, zc = (BEHIND - W.viewD) / 2;
+  box(g, 600, 0.02, len, 0, -0.04, zc, W.city ? 0x5a5550 : 0x4d8038);
+  box(g, W.roadHalf * 2, 0.02, len, 0, -0.01, zc, 0x404247);
+  if (W.city) {
+    for (const s of [-1, 1]) {
+      box(g, 3, 0.14, len, s * (W.roadHalf + 1.5), 0.06, zc, 0x9e9a94);
+      box(g, 0.15, 0.15, len, s * (W.roadHalf + 0.075), 0.065, zc, 0xbfbfbf);
+      box(g, 0.12, 0.01, len, s * W.lane, 0.005, zc, 0xebebeb);
+    }
+  } else {
+    for (const s of [-1, 1]) box(g, 0.15, 0.01, len, s * (W.lane - 0.075), 0.005, zc, 0xebebeb);
+  }
+  const scroll = new THREE.Group(); g.add(scroll); W.scroll = scroll;
+  W.n = Math.ceil((W.viewD + BEHIND) / TILE) + 1;
+  const kinds = W.city
+    ? { dash: [2, UNIT_BOX], house: [2, UNIT_BOX], win: [2, UNIT_BOX], lamp: [2, UNIT_BOX], pbody: [4, UNIT_BOX], pcab: [4, UNIT_BOX] }
+    : { dash: [1, UNIT_BOX], post: [2, UNIT_BOX], band: [2, UNIT_BOX], trunk: [4, UNIT_BOX], crown: [4, UNIT_SPH] };
+  W.pools = {};
+  for (const k in kinds) {
+    const [per, geo] = kinds[k];
+    const mesh = new THREE.InstancedMesh(geo, new THREE.MeshLambertMaterial({ color: 0xffffff }), W.n * per);
+    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    mesh.frustumCulled = false;
+    scroll.add(mesh);
+    W.pools[k] = { mesh, per };
+  }
+  W.tileZ = [];
+  for (let i = 0; i < W.n; i++) { W.tileZ.push(BEHIND - (i + 0.5) * TILE); populate(i); }
+}
+
+function inst(kind, i, k, x, y, z, sx, sy, sz, hex) {
+  const p = W.pools[kind];
+  const idx = i * p.per + k;
+  _m.compose(_p.set(x, y, z), _q, _s.set(sx, sy, sz));
+  p.mesh.setMatrixAt(idx, _m);
+  p.mesh.setColorAt(idx, _c.setHex(hex));
+}
+function hide(kind, i, k) { inst(kind, i, k, 0, -50, 0, 0.001, 0.001, 0.001, 0); }
+
+function populate(i) {
+  const z0 = W.tileZ[i];
+  if (W.city) {
+    inst('dash', i, 0, 0, 0.005, z0 - 4.5, 0.12, 0.01, 3, 0xebebeb);
+    inst('dash', i, 1, 0, 0.005, z0 + 4.5, 0.12, 0.01, 3, 0xebebeb);
+    [-1, 1].forEach((s, k) => {
+      const h = rand(8, 20), w = TILE - rand(0, 2.5), depth = 10;
+      inst('house', i, k, s * (W.roadHalf + 3 + depth / 2), h / 2, z0, depth, h, w, HOUSE[Math.floor(Math.random() * HOUSE.length)]);
+      inst('win', i, k, s * (W.roadHalf + 3 - 0.02), 1.8, z0, 0.1, 1.2, w - 2, 0x334050);
+      if (s === 1 || Math.random() < 0.5) inst('lamp', i, k, s * (W.roadHalf + 0.6), 3, z0 - 6, 0.15, 6, 0.15, 0x4d4d52);
+      else hide('lamp', i, k);
+      [-4.5, 4.5].forEach((dz, j) => {
+        const slot = k * 2 + j;
+        if (Math.random() < 0.65 && (s > 0 || W.parkLeft)) {
+          const x = s * (W.lane + 1.0);
+          inst('pbody', i, slot, x, 0.6, z0 + dz, 1.8, 0.8, 4.4, CARS[Math.floor(Math.random() * CARS.length)]);
+          inst('pcab', i, slot, x, 1.27, z0 + dz + 0.2, 1.6, 0.55, 2.3, 0x262e38);
+        } else { hide('pbody', i, slot); hide('pcab', i, slot); }
+      });
+    });
+  } else {
+    inst('dash', i, 0, 0, 0.005, z0, 0.12, 0.01, 6, 0xebebeb);
+    [-1, 1].forEach((s, k) => {
+      inst('post', i, k, s * (W.roadHalf + 0.5), 0.5, z0 + s * 4, 0.12, 1.0, 0.12, 0xebebeb);
+      inst('band', i, k, s * (W.roadHalf + 0.5), 0.8, z0 + s * 4, 0.13, 0.25, 0.13, 0x1a1a1a);
+      const trees = Math.floor(Math.random() * 3);
+      for (let t = 0; t < 2; t++) {
+        const slot = k * 2 + t;
+        if (t < trees) {
+          const x = s * (W.roadHalf + rand(2.5, 18)), z = z0 + rand(-TILE / 2, TILE / 2), r = rand(1.4, 2.6);
+          inst('trunk', i, slot, x, 1.5, z, 0.35, 3, 0.35, 0x594026);
+          _c.setHSL(0.3, 0.5, rand(0.2, 0.3));
+          inst('crown', i, slot, x, 3 + r * 0.8, z, r, r, r, _c.getHex());
+        } else { hide('trunk', i, slot); hide('crown', i, slot); }
+      }
+    });
+  }
+  for (const k in W.pools) {
+    W.pools[k].mesh.instanceMatrix.needsUpdate = true;
+    if (W.pools[k].mesh.instanceColor) W.pools[k].mesh.instanceColor.needsUpdate = true;
+  }
+}
+
+function advanceWorld(dz) {
+  W.scroll.position.z += dz;
+  for (let i = 0; i < W.n; i++) {
+    if (W.tileZ[i] + W.scroll.position.z - TILE / 2 > BEHIND) {
+      W.tileZ[i] -= W.n * TILE;
+      populate(i);
+    }
+  }
+  // Koordinaten gelegentlich zurücksetzen, damit Zahlen klein bleiben
+  if (W.scroll.position.z > 3000) {
+    const R = 3000;
+    W.scroll.position.z -= R;
+    for (let i = 0; i < W.n; i++) W.tileZ[i] += R;
+    for (const k in W.pools) {
+      const mesh = W.pools[k].mesh;
+      for (let j = 0; j < mesh.count; j++) {
+        mesh.getMatrixAt(j, _m); _m.elements[14] += R; mesh.setMatrixAt(j, _m);
+      }
+      mesh.instanceMatrix.needsUpdate = true;
+    }
+  }
+}
+
+// ---------------------------------------------------------------- Geräusche
+const RATE = 22050;
+const SND = {
+  pkw: { f0: 46, cut: 0.10, engine: 0.20 }, transporter: { f0: 38, cut: 0.08, engine: 0.30 },
+  bus: { f0: 31, cut: 0.06, engine: 0.45 }, lkw: { f0: 27, cut: 0.05, engine: 0.55 }, wind: { f0: 0, cut: 0.2, engine: 0 }
+};
+let listener = null, windSnd = null;
+const buffers = {};
+function makeWind(ctx) {
+  // Fahrtwind: sanftes, tiefes Rauschen mit langsamen Böen (4 s Schleife)
+  const n = RATE * 4, fade = RATE / 2, buf = new Float32Array(n + fade);
+  let a = 0, b = 0, c = 0;
+  for (let i = 0; i < n + fade; i++) {
+    a += (Math.random() * 2 - 1 - a) * 0.04; b += (a - b) * 0.04; c += (b - c) * 0.06;
+    const t = i / RATE;
+    buf[i] = c * (0.65 + 0.25 * Math.sin(2 * Math.PI * t / 4) + 0.1 * Math.sin(2 * Math.PI * t * 3 / 4 + 1));
+  }
+  for (let i = 0; i < fade; i++) { const f = i / fade; buf[i] = buf[i] * f + buf[n + i] * (1 - f); }
+  let peak = 1e-4;
+  for (let i = 0; i < n; i++) peak = Math.max(peak, Math.abs(buf[i]));
+  const ab = ctx.createBuffer(1, n, RATE), ch = ab.getChannelData(0);
+  for (let i = 0; i < n; i++) ch[i] = buf[i] / peak * 0.8;
+  return ab;
+}
+function makeLoop(ctx, kind) {
+  if (kind === 'wind') return makeWind(ctx);
+  const p = SND[kind], n = RATE, fade = RATE / 10;
+  const buf = new Float32Array(n + fade);
+  let lp1 = 0, lp2 = 0;
+  for (let i = 0; i < n + fade; i++) {
+    lp1 += (Math.random() * 2 - 1 - lp1) * p.cut;
+    lp2 += (lp1 - lp2) * p.cut;
+    const t = i / RATE;
+    let eng = 0;
+    if (p.f0 > 0) {
+      const wob = 1 + 0.3 * Math.sin(2 * Math.PI * 3 * t);
+      eng = (Math.sin(2 * Math.PI * p.f0 * t) * 0.6 + Math.sin(4 * Math.PI * p.f0 * t) * 0.3 + Math.sin(6 * Math.PI * p.f0 * t) * 0.15) * wob;
+    }
+    buf[i] = lp2 * 6 + eng * p.engine;
+  }
+  for (let i = 0; i < fade; i++) { const a = i / fade; buf[i] = buf[i] * a + buf[n + i] * (1 - a); }
+  let peak = 1e-4;
+  for (let i = 0; i < n; i++) peak = Math.max(peak, Math.abs(buf[i]));
+  const ab = ctx.createBuffer(1, n, RATE);
+  const ch = ab.getChannelData(0);
+  for (let i = 0; i < n; i++) ch[i] = buf[i] / peak * 0.8;
+  return ab;
+}
+function initAudio() {
+  if (listener) { if (listener.context.state === 'suspended') listener.context.resume(); return; }
+  listener = new THREE.AudioListener();
+  camera.add(listener);
+  for (const k in SND) buffers[k] = makeLoop(listener.context, k);
+  windSnd = new THREE.Audio(listener);
+  windSnd.setBuffer(buffers.wind); windSnd.setLoop(true); windSnd.setVolume(0); windSnd.play();
+  $('#snd').textContent = 'Ton ist an'; $('#snd').classList.add('on');
+}
+
+// ---------------------------------------------------------------- Fahrzeuge
+// Seitenabstand = linkes Lenkerende bis rechteste Fahrzeugkante inkl. Außenspiegel.
+const DIMS = {
+  pkw: { l: 4.5, w: 1.80, wm: 2.05, h: 1.45, name: 'Pkw' },
+  transporter: { l: 5.9, w: 2.00, wm: 2.40, h: 2.50, name: 'Transporter' },
+  bus: { l: 12.0, w: 2.55, wm: 2.95, h: 3.10, name: 'Bus' },
+  lkw: { l: 16.5, w: 2.55, wm: 3.00, h: 4.00, name: 'Sattelzug' }
+};
+const BEH = { normal: { fullOut: 12, mergeGap: 12, shiftT: 3.0 }, knapp: { fullOut: 3, mergeGap: 3, shiftT: 1.6 } };
+const ramp = (a, b, x) => clamp((x - a) / (b - a), 0, 1);
+const smooth = t => t * t * (3 - 2 * t);
+const _lp = new THREE.Vector3(), _sp = new THREE.Vector3();
+
+class Vehicle {
+  constructor(typ, kmh, abstand, verhalten, laneX, riderLeft, dir) {
+    this.typ = DIMS[typ] ? typ : 'pkw';
+    const d = DIMS[this.typ];
+    this.name = d.name; this.length = d.l; this.halfW = d.wm / 2;
+    this.ms = kmh / 3.6; this.dir = dir; this.soll = abstand;
+    this.verhalten = BEH[verhalten] ? verhalten : 'normal';
+    this.xLane = laneX; this.xPass = riderLeft - abstand - this.halfW;
+    this.minGap = Infinity; this.passed = false; this.age = 0; this.yaw = 0;
+    this.obj = new THREE.Group();
+    this.obj.position.set(laneX, 0, 0);
+    if (dir < 0) this.obj.rotation.y = Math.PI;
+    buildVehicleMesh(this.obj, this.typ, d);
+    scene.add(this.obj);
+    this.basePitch = clamp(0.6 + kmh / 120, 0.6, 1.6);
+    this.snd = null;
+    if (listener) {
+      const s = new THREE.PositionalAudio(listener);
+      s.setBuffer(buffers[this.typ]); s.setLoop(true);
+      s.setRefDistance(this.typ === 'pkw' ? 6 : 10); s.setMaxDistance(300); s.setDistanceModel('inverse');
+      s.setVolume(this.typ === 'pkw' ? 1.0 : 1.6);
+      s.position.set(0, 0.5, -d.l / 2 + 1);
+      this.obj.add(s); s.setPlaybackRate(this.basePitch); s.play();
+      this.snd = s;
+    }
+    this.prevDist = null;
+  }
+  update(dt, riderMs, riderLeft) {
+    this.age += dt;
+    const relV = this.ms * this.dir - riderMs;
+    const o = this.obj.position;
+    o.z -= relV * dt;
+    if (this.dir > 0) {
+      const b = BEH[this.verhalten];
+      const shift = Math.max(4, relV * b.shiftT);
+      const zf = o.z - this.length / 2, zr = o.z + this.length / 2;
+      const fIn = ramp(b.fullOut + shift, b.fullOut, zf);
+      const fOut = 1 - ramp(-b.mergeGap, -b.mergeGap - shift, zr);
+      const oldX = o.x;
+      o.x = this.xLane + (this.xPass - this.xLane) * smooth(Math.min(fIn, fOut));
+      const target = Math.atan2(-(o.x - oldX), Math.max(this.ms * dt, 1e-4));
+      this.yaw += (target - this.yaw) * clamp(dt * 8, 0, 1);
+      this.obj.rotation.y = this.yaw;
+      if (zf < 0.4 && zr > -0.4) this.minGap = Math.min(this.minGap, riderLeft - (o.x + this.halfW));
+      if (!this.passed && zr < -0.4) { this.passed = true; onPassed(this); }
+    }
+    // Doppler-Effekt (Web Audio hat keinen eingebauten)
+    if (this.snd && dt > 0) {
+      camera.getWorldPosition(_lp); this.snd.getWorldPosition(_sp);
+      const dist = _lp.distanceTo(_sp);
+      if (this.prevDist !== null) {
+        const vr = clamp((dist - this.prevDist) / dt, -100, 100);
+        this.snd.setPlaybackRate(this.basePitch * 343 / (343 + vr));
+      }
+      this.prevDist = dist;
+    }
+  }
+  dispose() {
+    if (this.snd) { try { this.snd.stop(); this.snd.disconnect(); } catch (e) {} }
+    scene.remove(this.obj);
+  }
+}
+
+// ---- Fertige 3D-Modelle (Kenney Car Kit, CC0) im Ordner "modelle/" neben dieser Seite.
+// Fehlen sie, werden die eingebauten Formen benutzt.
+const MODEL_FILES = { pkw: ['sedan', 'suv', 'hatchback-sports', 'taxi', 'sedan-sports', 'suv-luxury'], transporter: ['van', 'delivery'] };
+const MODEL_YAW = Math.PI; // Drehung, damit die Front der Modelle nach -z zeigt
+const models = { pkw: [], transporter: [] };
+function loadModels() {
+  if (!THREE.GLTFLoader) return;
+  const loader = new THREE.GLTFLoader();
+  for (const typ in MODEL_FILES) for (const name of MODEL_FILES[typ]) {
+    loader.load(`modelle/${name}.glb`, gltf => {
+      const root = gltf.scene;
+      root.traverse(o => {
+        if (o.isMesh) {
+          const old = Array.isArray(o.material) ? o.material[0] : o.material;
+          o.material = new THREE.MeshLambertMaterial({ map: old.map || null, color: old.color ? old.color.clone() : 0xffffff });
+        }
+      });
+      root.rotation.y = MODEL_YAW;
+      models[typ].push(root);
+    }, undefined, () => {});
+  }
+}
+function addModel(g, tmpl, l, w, h) {
+  const m = tmpl.clone(true);
+  const holder = new THREE.Group();
+  holder.add(m);
+  holder.updateMatrixWorld(true);
+  const bb = new THREE.Box3().setFromObject(holder);
+  const sz = bb.getSize(new THREE.Vector3());
+  holder.scale.set(w / sz.x, h / sz.y, l / sz.z);
+  holder.position.set(-(bb.min.x + bb.max.x) / 2 * holder.scale.x, -bb.min.y * holder.scale.y, -(bb.min.z + bb.max.z) / 2 * holder.scale.z);
+  g.add(holder);
+}
+const LIGHT_MATS = {};
+function lamp(g, sx, sy, sz, x, y, z, hex) {
+  if (!LIGHT_MATS[hex]) LIGHT_MATS[hex] = new THREE.MeshBasicMaterial({ color: hex });
+  const m = new THREE.Mesh(UNIT_BOX, LIGHT_MATS[hex]);
+  m.scale.set(sx, sy, sz); m.position.set(x, y, z); g.add(m); return m;
+}
+
+function buildVehicleMesh(g, typ, d) {
+  const { l, w, wm, h } = d;
+  let col = CARS[Math.floor(Math.random() * CARS.length)];
+  const glass = 0x1f2633, dark = 0x222222, front = -l / 2, back = l / 2;
+  let r = 0.32, axles = [], my = 1, mz = front + 1.5;
+  const tmpl = models[typ] && models[typ].length ? models[typ][Math.floor(Math.random() * models[typ].length)] : null;
+  if (typ === 'pkw') {
+    my = 0.25 + h * 0.5 + 0.08; mz = front + 1.6;
+    if (tmpl) { addModel(g, tmpl, l, w, h); axles = []; }
+    else {
+      box(g, w, h * 0.5, l, 0, 0.25 + h * 0.25, 0, col);
+      box(g, w * 0.9, h * 0.42, l * 0.5, 0, 0.25 + h * 0.71, l * 0.03, glass);
+      for (const s of [-1, 1]) lamp(g, 0.35, 0.1, 0.03, s * (w / 2 - 0.25), 0.75, back + 0.01, 0xd01010);
+      axles = [front + 0.9, back - 0.9];
+    }
+  } else if (typ === 'transporter') {
+    my = h - 0.9; mz = front + 0.9;
+    if (tmpl) { addModel(g, tmpl, l, w, h); axles = []; }
+    else {
+      if (Math.random() < 0.6) col = 0xebebeb;
+      box(g, w, h - 0.35, l, 0, 0.35 + (h - 0.35) / 2, 0, col);
+      box(g, w + 0.02, 0.7, 0.9, 0, h - 0.6, front + 0.5, glass);
+      for (const s of [-1, 1]) lamp(g, 0.15, 0.4, 0.03, s * (w / 2 - 0.1), 1.0, back + 0.01, 0xd01010);
+      r = 0.35; axles = [front + 1.0, back - 1.1];
+    }
+  } else if (typ === 'bus') {
+    // Stadtbus: Fensterband mit Holmen, Türen auf der rechten Seite, Zielanzeige, Dachaufbau
+    col = [0xf2d91a, 0xe6e6e6, 0xbf1a1a, 0x1f6fbf][Math.floor(Math.random() * 4)];
+    const floor = 0.35, bh = h - floor - 0.05;
+    box(g, w, bh, l, 0, floor + bh / 2, 0, col);
+    box(g, w - 0.1, 0.25, l - 0.3, 0, floor + 0.1, 0, dark);                // Schürze unten
+    box(g, w + 0.02, 1.15, l - 2.6, 0, h - 1.25, 0.6, glass);                // Seitenfenster
+    for (let z = front + 2.6; z < back - 0.5; z += 1.6) box(g, w + 0.04, 1.15, 0.12, 0, h - 1.25, z, col); // Fensterholme
+    box(g, w - 0.1, 1.6, 0.05, 0, h - 1.35, front - 0.01, glass);            // Frontscheibe
+    lamp(g, 1.6, 0.25, 0.04, 0, h - 0.3, front - 0.02, 0xffa21a);            // Zielanzeige
+    box(g, w - 0.1, 1.0, 0.05, 0, h - 1.0, back + 0.01, glass);              // Heckscheibe
+    for (const z of [front + 1.3, l * 0.05]) box(g, 0.05, 2.2, 1.25, w / 2 + 0.01, floor + 1.15, z, glass); // Türen rechts
+    box(g, 1.6, 0.3, 3.0, 0, h + 0.1, 1.0, 0xcfcfcf);                       // Klimaanlage
+    for (const s of [-1, 1]) {
+      lamp(g, 0.3, 0.15, 0.03, s * (w / 2 - 0.3), 0.8, front - 0.02, 0xfff4d6);
+      lamp(g, 0.2, 0.5, 0.03, s * (w / 2 - 0.15), 1.0, back + 0.02, 0xd01010);
+    }
+    r = 0.5; axles = [front + 2.7, back - 3.2]; my = h - 1.0; mz = front + 0.1;
+    for (const z of axles) for (const s of [-1, 1]) box(g, 0.06, 0.65, 1.3, s * (w / 2 + 0.005), 0.55, z, dark); // Radkästen
+  } else {
+    // Sattelzug: Zugmaschine + Kofferauflieger
+    const cabL = 2.3, cabBottom = 0.9, cabH = 2.9;
+    box(g, w, cabH, cabL, 0, cabBottom + cabH / 2, front + cabL / 2, col);
+    box(g, w - 0.1, 1.0, 0.05, 0, cabBottom + cabH - 0.95, front - 0.01, glass); // Frontscheibe
+    box(g, w - 0.05, 0.2, 0.25, 0, cabBottom + cabH - 0.35, front - 0.08, col);  // Sonnenblende
+    box(g, w - 0.4, 0.8, 0.04, 0, cabBottom + 0.7, front - 0.01, 0x555555);      // Kühlergrill
+    box(g, w, 0.35, 0.2, 0, 0.6, front + 0.05, dark);                            // Stoßfänger
+    for (const s of [-1, 1]) {
+      box(g, 0.04, 0.9, 1.0, s * (w / 2 + 0.005), cabBottom + cabH - 1.0, front + 0.7, glass); // Seitenfenster
+      box(g, 0.05, 0.6, 1.1, s * (w / 2 - 0.25), 0.75, front + cabL + 0.9, 0xb0b0b0);         // Tank
+      lamp(g, 0.35, 0.15, 0.03, s * (w / 2 - 0.35), 0.65, front - 0.06, 0xfff4d6);
+    }
+    box(g, 1.0, 0.25, l - 1.5, 0, 0.95, 0.6, dark);                                // Rahmen
+    const tz = front + cabL + 0.4, tl = back - tz, tb = 1.25;
+    box(g, w, h - tb, tl, 0, tb + (h - tb) / 2, tz + tl / 2, 0xdedee5);            // Koffer
+    box(g, w + 0.01, 0.12, tl, 0, tb + 0.06, tz + tl / 2, 0x9a9aa3);               // untere Kante
+    box(g, w + 0.01, 0.12, tl, 0, h - 0.06, tz + tl / 2, 0x9a9aa3);                // obere Kante
+    for (const s of [-1, 1]) {
+      box(g, 0.05, 0.12, tl - 6.5, s * (w / 2 - 0.05), 0.65, tz + 1.5 + (tl - 6.5) / 2, 0xc0c0c0); // Seitenschutz
+      lamp(g, 0.25, 0.4, 0.03, s * (w / 2 - 0.2), 0.9, back + 0.02, 0xd01010);
+      box(g, 0.08, 1.0, 0.08, s * 0.8, 0.6, tz + 3.2, dark);                       // Stützbeine
+    }
+    box(g, 0.04, h - tb - 0.2, 0.02, 0, tb + (h - tb) / 2, back + 0.01, 0x9a9aa3);   // Türfuge hinten
+    box(g, w - 0.2, 0.15, 0.1, 0, 0.55, back - 0.1, dark);                          // Unterfahrschutz
+    r = 0.5; axles = [front + 1.2, front + 4.3, front + 5.6, back - 1.0, back - 2.3, back - 3.6];
+    my = 2.4; mz = front + 0.3;
+  }
+  for (const z of axles) for (const s of [-1, 1]) wheel(g, r, s * (w / 2 - 0.15), r, z);
+  // Außenspiegel bestimmen die Gesamtbreite und damit den gemessenen Abstand
+  const mw = (wm - w) / 2;
+  for (const s of [-1, 1]) {
+    box(g, mw, h > 2 ? 0.35 : 0.13, 0.1, s * (w / 2 + mw / 2), my, mz, 0x1a1a1a);
+    if (h > 2) box(g, mw * 0.8, 0.03, 0.03, s * (w / 2 + mw * 0.4), my - 0.2, mz, 0x1a1a1a);
+  }
+}
+
+// ---------------------------------------------------------------- Verkehr
+const T = { sc: null, ue: {}, vehicles: [], nextIn: 4, seq: 0, paused: false, force: false, done: false, riderLeft: 2.6, riderKmh: 0 };
+const logRows = [];
+
+function setupTraffic(sc, riderLeft) {
+  for (const v of T.vehicles) v.dispose();
+  T.vehicles = []; T.sc = sc; T.ue = sc.ueberholungen || {};
+  T.riderLeft = riderLeft; T.nextIn = 4; T.seq = 0; T.done = false;
+}
+function weighted(wts) {
+  const keys = Object.keys(wts || {});
+  if (!keys.length) return 'pkw';
+  let total = 0; for (const k of keys) total += num(wts[k], 0);
+  let r = Math.random() * total;
+  for (const k of keys) { r -= num(wts[k], 0); if (r <= 0) return k; }
+  return keys[0];
+}
+function kmhFor(typ, fallback) {
+  const t = T.ue.kmh_je_fahrzeug;
+  if (t && typeof t[typ] === 'number') return t[typ];
+  const k = T.ue.kmh || [50, 90];
+  return fallback !== undefined ? fallback : Math.round(rand(k[0], k[1]));
+}
+function nextSpec() {
+  const ue = T.ue;
+  if (ue.modus === 'sequenz') {
+    const list = ue.liste || [];
+    if (T.seq >= list.length) return null;
+    const e = list[T.seq++];
+    const typ = e.fahrzeug || 'pkw';
+    return { typ, kmh: num(e.kmh, kmhFor(typ)), abstand: num(e.abstand_m, 1.5), verhalten: e.verhalten || 'normal' };
+  }
+  const typ = weighted(ue.fahrzeuge || { pkw: 1 });
+  let abstand;
+  if (Array.isArray(ue.abstand_liste) && ue.abstand_liste.length) abstand = ue.abstand_liste[Math.floor(Math.random() * ue.abstand_liste.length)];
+  else { const a = ue.abstand_m || [0.5, 2]; abstand = Math.round(rand(a[0], a[1]) * 10) / 10; }
+  return { typ, kmh: kmhFor(typ), abstand, verhalten: weighted(ue.verhalten || { normal: 1 }) };
+}
+// Gegenverkehr bleibt in der Mitte seines Fahrstreifens. Das Überholfahrzeug quetscht sich
+// dazwischen: Der Seitenabstand ist dann höchstens so groß, wie Platz da ist
+// (mindestens 25 cm zum Gegenverkehr), aber nie größer als der gewählte Abstand.
+const GV_MIN_CLEAR = 0.25;
+function spawnOvertaker(riderMs) {
+  const sp = nextSpec();
+  if (!sp) { T.done = true; showMsg('Testreihe fertig'); return; }
+  let oncoming = null;
+  if (T.ue.gegenverkehr_beim_ueberholen) {
+    const big = t => t === 'lkw' || t === 'bus';
+    const kinds = big(sp.typ) ? ['pkw', 'pkw', 'transporter'] : ['pkw', 'pkw', 'transporter', 'lkw', 'bus'];
+    let typ = kinds[Math.floor(Math.random() * kinds.length)];
+    const onX = -W.lane / 2;
+    const room = t => T.riderLeft - (onX + DIMS[typ].wm / 2) - GV_MIN_CLEAR - DIMS[t].wm;  // möglicher Seitenabstand
+    if (room(sp.typ) < 0.05) typ = 'pkw';
+    if (room(sp.typ) < 0.05) sp.typ = room('transporter') >= 0.05 ? 'transporter' : 'pkw';
+    sp.abstand = Math.max(0.05, Math.round(Math.min(sp.abstand, room(sp.typ)) * 100) / 100);
+    oncoming = { typ, x: onX };
+  }
+  const v = new Vehicle(sp.typ, sp.kmh = kmhFor(sp.typ, sp.kmh), sp.abstand, sp.verhalten, W.lane / 2, T.riderLeft, 1);
+  const rel = sp.kmh / 3.6 - riderMs;
+  v.obj.position.z = clamp(rel * 9, 40, 220) + v.length / 2;
+  T.vehicles.push(v);
+  // Gegenverkehr so takten, dass er genau beim Überholen neben dir ist
+  if (oncoming && rel > 0.5) spawnOncoming(oncoming.typ, oncoming.x, riderMs, v.obj.position.z / rel + rand(-0.4, 0.4));
+}
+function spawnOncoming(typ, x, riderMs, tMeet) {
+  if (!typ) {
+    const kinds = ['pkw', 'pkw', 'pkw', 'transporter', 'lkw'];
+    if (T.sc.typ === 'stadt') kinds.push('bus');
+    typ = kinds[Math.floor(Math.random() * kinds.length)];
+  }
+  const kmh = kmhFor(typ);
+  const v = new Vehicle(typ, kmh, 0, 'normal', x !== undefined ? x : -W.lane / 2, 0, -1);
+  v.obj.position.z = tMeet !== undefined ? -(kmh / 3.6 + riderMs) * tMeet : -W.viewD;
+  T.vehicles.push(v);
+}
+function updateTraffic(dt, riderMs) {
+  T.riderKmh = riderMs * 3.6;
+  for (const v of T.vehicles.slice()) {
+    v.update(dt, riderMs, T.riderLeft);
+    const z = v.obj.position.z;
+    if ((v.dir > 0 && z < -W.viewD - 30) || z > 400 || v.age > 150) { v.dispose(); T.vehicles.splice(T.vehicles.indexOf(v), 1); }
+  }
+  let active = false, oncoming = false;
+  for (const v of T.vehicles) {
+    if (v.dir > 0 && !v.passed) active = true;
+    if (v.dir < 0 && v.obj.position.z < 5) oncoming = true;
+  }
+  if (T.paused) return;
+  if (!active) T.nextIn -= dt;
+  if (!active && !T.done && (T.force || (T.nextIn <= 0 && !oncoming))) {
+    T.force = false;
+    spawnOvertaker(riderMs);
+    const p = T.ue.pause_s || [6, 12];
+    T.nextIn = rand(p[0], p[1]);
+  }
+  if (T.sc.gegenverkehr && !active && T.nextIn > 9 && Math.random() < 0.25 * dt) spawnOncoming();
+}
+function onPassed(v) {
+  const ist = isFinite(v.minGap) ? v.minGap : v.soll;
+  const row = { zeit: new Date().toLocaleTimeString('de-AT'), sz: T.sc.name || '', typ: v.name,
+    kmh: Math.round(v.ms * 3.6), rad: T.riderKmh, verh: v.verhalten, soll: v.soll, ist };
+  logRows.unshift(row);
+  showMsg(`${v.name} ${row.kmh} km/h – ${ist.toFixed(2).replace('.', ',')} m`);
+  renderLog();
+}
+function renderLog() {
+  const tb = $('#log');
+  tb.textContent = '';
+  for (const r of logRows.slice(0, 200)) {
+    const tr = document.createElement('tr');
+    for (const [val, cls] of [[r.zeit], [r.sz], [r.typ], [r.kmh, 'n'], [r.verh], [r.soll.toFixed(2) + ' m', 'n'], [r.ist.toFixed(2) + ' m', 'n']]) {
+      const td = document.createElement('td'); td.textContent = val; if (cls) td.className = cls; tr.appendChild(td);
+    }
+    tb.appendChild(tr);
+  }
+}
+
+// ---------------------------------------------------------------- Rad + Anzeige
+let BIKE_HALF = 0.30; // wird aus lenker_breite_m gesetzt
+const bike = new THREE.Group();
+dolly.add(bike);
+// Lenker gut sichtbar vor dir. Das linke Lenkerende (gelb) ist der Messpunkt für den Seitenabstand.
+function buildBike() {
+  while (bike.children.length) bike.remove(bike.children[0]);
+  BIKE_HALF = clamp(num(cfg.lenker_breite_m, 0.6), 0.3, 1.0) / 2;
+  const fwd = num(cfg.lenker_vorne_m, 0.8), dn = num(cfg.lenker_unten_m, 0.45), eye = num(cfg.augenhoehe_m, 1.6);
+  const hy = -dn, hz = -fwd, frame = 0x1a59b3;
+  box(bike, BIKE_HALF * 2 - 0.04, 0.035, 0.035, 0, hy, hz, 0x3a3a3a);             // Lenkerstange
+  for (const s of [-1, 1]) box(bike, 0.12, 0.045, 0.045, s * (BIKE_HALF - 0.08), hy, hz, 0x111111); // Griffe
+  box(bike, 0.03, 0.06, 0.06, -BIKE_HALF + 0.01, hy, hz, 0xffcc00);               // linkes Ende = Messpunkt
+  box(bike, 0.03, 0.06, 0.06, BIKE_HALF - 0.01, hy, hz, 0x111111);
+  box(bike, 0.04, 0.04, 0.12, 0, hy - 0.02, hz + 0.05, 0x3a3a3a);                 // Vorbau
+  const wy = -eye + 0.35, wz = hz - 0.12;                                          // Vorderradnabe
+  const fl = hy - 0.04 - wy;
+  box(bike, 0.05, fl, 0.05, 0, (hy - 0.04 + wy) / 2, (hz + wz) / 2, frame);        // Gabel
+  box(bike, 0.05, 0.05, 0.8, 0, hy - 0.25, hz + 0.45, frame);                      // Oberrohr
+  const fw = new THREE.Mesh(UNIT_CYL, mat(0x141414));
+  fw.scale.set(0.35, 0.03, 0.35); fw.rotation.z = Math.PI / 2; fw.position.set(0, wy, wz); bike.add(fw);
+  hudMesh.position.set(0, hy + 0.03, hz + 0.16);
+}
+const hudCanvas = document.createElement('canvas'); hudCanvas.width = 768; hudCanvas.height = 160;
+const hudTex = new THREE.CanvasTexture(hudCanvas);
+const hudMesh = new THREE.Mesh(new THREE.PlaneGeometry(0.30, 0.0625), new THREE.MeshBasicMaterial({ map: hudTex, transparent: true }));
+hudMesh.rotation.x = -Math.PI / 4;
+dolly.add(hudMesh);
+let msg = '', msgUntil = 0;
+function showMsg(t) { msg = t; msgUntil = performance.now() + 6000; }
+function drawHud(text) {
+  const c = hudCanvas.getContext('2d');
+  c.clearRect(0, 0, 768, 160);
+  c.fillStyle = 'rgba(10,12,14,0.8)'; c.fillRect(0, 0, 768, 160);
+  c.fillStyle = '#fff8d0'; c.font = '600 40px Barlow, Arial, sans-serif';
+  text.split('\n').forEach((line, i) => c.fillText(line, 16, 56 + i * 56));
+  hudTex.needsUpdate = true;
+  $('#hud').textContent = text;
+}
+
+// ---------------------------------------------------------------- Szenario
+let scIndex = 0, cur = null;
+function loadScenario(i) {
+  const list = cfg.szenarien;
+  scIndex = ((i % list.length) + list.length) % list.length;
+  cur = list[scIndex];
+  buildWorld(cur);
+  buildBike();
+  const riderX = W.lane - num(cur.rad_abstand_rand_m, 0.8);
+  dolly.position.set(riderX, num(cfg.augenhoehe_m, 1.6), 0);
+  bike.visible = cfg.rad_anzeigen !== false;
+  setupTraffic(cur, riderX - BIKE_HALF);
+  const sky = W.city ? 0xb3c7db : 0x9ec2eb;
+  scene.background = new THREE.Color(sky);
+  scene.fog = new THREE.FogExp2(sky, 1.5 / W.viewD);
+  showMsg('Szenario: ' + (cur.name || '?'));
+  document.querySelectorAll('#scs button').forEach((b, j) => b.classList.toggle('on', j === scIndex));
+}
+function renderScenarioButtons() {
+  const box = $('#scs');
+  box.textContent = '';
+  cfg.szenarien.forEach((sc, j) => {
+    const b = document.createElement('button');
+    b.textContent = `${j + 1}  ${sc.name || 'Szenario ' + (j + 1)}`;
+    b.addEventListener('click', () => { initAudio(); loadScenario(j); });
+    box.appendChild(b);
+  });
+}
+
+// ---------------------------------------------------------------- Bedienung
+const speed = { target: num(cfg.rad_kmh, 20), kmh: num(cfg.rad_kmh, 20), max: num(cfg.rad_kmh_max, 40) };
+const slider = $('#kmh');
+slider.max = speed.max; slider.value = speed.target;
+function setTarget(v) { speed.target = clamp(v, 0, speed.max); slider.value = Math.round(speed.target); $('#kmhv').textContent = Math.round(speed.target) + ' km/h'; }
+setTarget(speed.target);
+slider.addEventListener('input', () => setTarget(+slider.value));
+const keys = new Set();
+window.addEventListener('keydown', e => {
+  if (e.target.tagName === 'TEXTAREA' || e.target.tagName === 'INPUT') return;
+  keys.add(e.key);
+  if (e.repeat) return;
+  if (e.key >= '1' && e.key <= '9') loadScenario(+e.key - 1);
+  else if (e.key === '0') loadScenario(9);
+  else if (e.key === ' ') { T.force = true; e.preventDefault(); }
+  else if (e.key === 'p' || e.key === 'P') togglePause();
+  if (e.key.startsWith('Arrow')) e.preventDefault();
+});
+window.addEventListener('keyup', e => keys.delete(e.key));
+function togglePause() { T.paused = !T.paused; $('#pause').classList.toggle('on', T.paused); }
+$('#next').addEventListener('click', () => { initAudio(); T.force = true; });
+$('#pause').addEventListener('click', togglePause);
+$('#snd').addEventListener('click', initAudio);
+let yaw = 0, dragX = null;
+renderer.domElement.addEventListener('pointerdown', e => { initAudio(); dragX = e.clientX; renderer.domElement.setPointerCapture(e.pointerId); });
+renderer.domElement.addEventListener('pointermove', e => { if (dragX !== null) { yaw += (e.clientX - dragX) * 0.005; dragX = e.clientX; } });
+renderer.domElement.addEventListener('pointerup', () => { dragX = null; });
+
+$('#copy').addEventListener('click', () => {
+  const lines = ['uhrzeit;szenario;fahrzeug;kmh_fahrzeug;kmh_rad;fahrweise;soll_abstand_m;ist_abstand_m'];
+  for (const r of logRows.slice().reverse()) lines.push([r.zeit, r.sz, r.typ, r.kmh, r.rad.toFixed(1), r.verh, r.soll.toFixed(2), r.ist.toFixed(2)].join(';'));
+  const text = lines.join('\n');
+  navigator.clipboard.writeText(text).then(() => { $('#copy').textContent = 'Kopiert'; setTimeout(() => $('#copy').textContent = 'CSV kopieren', 1500); },
+    () => setStatus('Kopieren wurde vom Browser verweigert.', true));
+});
+
+const cfgArea = $('#cfg');
+cfgArea.value = JSON.stringify(cfg, null, 2);
+$('#apply').addEventListener('click', () => {
+  try {
+    const c = JSON.parse(cfgArea.value);
+    if (!c || !Array.isArray(c.szenarien) || !c.szenarien.length) throw new Error('"szenarien" fehlt oder ist leer');
+    cfg = c;
+    try { localStorage.setItem(LS_KEY, JSON.stringify(c)); } catch (e) {}
+    speed.max = num(cfg.rad_kmh_max, 40); slider.max = speed.max; setTarget(num(cfg.rad_kmh, speed.target));
+    renderScenarioButtons(); loadScenario(0);
+    $('#cfgmsg').textContent = 'Übernommen.';
+  } catch (e) { $('#cfgmsg').textContent = 'Fehler: ' + e.message; }
+});
+$('#reset').addEventListener('click', () => {
+  cfg = JSON.parse(JSON.stringify(DEFAULT_CFG));
+  try { localStorage.removeItem(LS_KEY); } catch (e) {}
+  cfgArea.value = JSON.stringify(cfg, null, 2);
+  renderScenarioButtons(); loadScenario(0);
+  $('#cfgmsg').textContent = 'Standard wiederhergestellt.';
+});
+
+// Quest-Controller
+const prevBtn = {};
+function pollControllers(dt) {
+  const session = renderer.xr.getSession();
+  if (!session) return;
+  for (const src of session.inputSources) {
+    const gp = src.gamepad;
+    if (!gp) continue;
+    const hand = src.handedness;
+    const pressed = i => !!(gp.buttons[i] && gp.buttons[i].pressed);
+    for (const i of [3, 4, 5]) {
+      const key = hand + i, now = pressed(i);
+      if (now && !prevBtn[key]) {
+        if (hand === 'right' && i === 4) loadScenario(scIndex + 1);
+        else if (hand === 'right' && i === 5) T.force = true;
+        else if (hand === 'left' && i === 4) togglePause();
+        else if (i === 5 && hand === 'left') recenter();
+        else if (i === 3) recenter();
+      }
+      prevBtn[key] = now;
+    }
+    if (hand === 'right' && gp.axes.length >= 4 && Math.abs(gp.axes[3]) > 0.3) setTarget(speed.target - gp.axes[3] * 8 * dt);
+  }
+}
+
+// VR starten
+const vrBtn = $('#vr');
+const inFrame = window.self !== window.top;
+if (navigator.xr && navigator.xr.isSessionSupported) {
+  navigator.xr.isSessionSupported('immersive-vr').then(ok => {
+    vrBtn.disabled = !ok;
+    if (ok) setStatus(inFrame ? 'Bereit. Falls „In VR starten" hier blockiert wird, die Seite über ihre eigene Adresse öffnen (siehe Anleitung).' : 'Bereit. Setz dich aufs Rad und tippe auf „In VR starten".');
+    else setStatus('Dieser Browser bietet kein VR an. Am PC läuft die Vorschau trotzdem.');
+  }).catch(() => setStatus('VR-Abfrage wurde blockiert. Am PC läuft die Vorschau trotzdem.', true));
+} else {
+  setStatus(window.isSecureContext ? 'Dieser Browser bietet kein VR an. Am PC läuft die Vorschau trotzdem.' : 'VR geht nur über eine https-Adresse.', true);
+}
+vrBtn.addEventListener('click', () => {
+  initAudio();
+  navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor'] }).then(session => {
+    yaw = 0; camera.rotation.set(0, 0, 0);
+    if (renderer.xr.setFoveation) renderer.xr.setFoveation(1);
+    rig.position.set(0, 0, 0); rig.rotation.set(0, 0, 0);
+    renderer.xr.setSession(session);
+    setTimeout(recenter, 1500);
+    session.addEventListener('end', () => { rig.position.set(0, 0, 0); rig.rotation.set(0, 0, 0); setStatus('VR beendet.'); });
+  }).catch(err => setStatus('VR konnte nicht gestartet werden: ' + (err && err.message ? err.message : err) +
+    (inFrame ? ' Die Seite über ihre eigene Adresse öffnen (siehe Anleitung).' : ''), true));
+});
+
+// ---------------------------------------------------------------- Hauptschleife
+const clock = new THREE.Clock();
+let hudT = 0;
+renderer.setAnimationLoop(() => {
+  const dt = Math.min(clock.getDelta(), 0.1);
+  if (keys.has('ArrowUp')) setTarget(speed.target + 8 * dt);
+  if (keys.has('ArrowDown')) setTarget(speed.target - 8 * dt);
+  if (keys.has('ArrowLeft')) yaw += 2 * dt;
+  if (keys.has('ArrowRight')) yaw -= 2 * dt;
+  pollControllers(dt);
+  speed.kmh += (speed.target - speed.kmh) * (1 - Math.exp(-dt * 3));
+  const ms = speed.kmh / 3.6;
+  advanceWorld(ms * dt);
+  updateTraffic(dt, ms);
+  if (windSnd) {
+    // leise: bei 20 km/h und Standardwert 0.5 etwa 7 % Lautstärke
+    windSnd.setVolume(clamp(speed.kmh / 35, 0, 1) ** 1.5 * num(cfg.fahrtwind_lautstaerke, 0.5) * 0.3);
+    windSnd.setPlaybackRate(0.9 + speed.kmh / 200);
+  }
+  if (!renderer.xr.isPresenting) camera.rotation.set(0, yaw, 0);
+  hudT -= dt;
+  if (hudT <= 0) {
+    hudT = 0.2;
+    let t = `${Math.round(speed.kmh)} km/h${T.paused ? '  PAUSE' : ''}`;
+    if (performance.now() < msgUntil) t += '\n' + msg;
+    drawHud(t);
+  }
+  renderer.render(scene, camera);
+});
+
+renderScenarioButtons();
+loadModels();
+loadScenario(0);
+window.__sim = { T, W, logRows, loadScenario, speed };
+}
+}
+</script>
+</body>
+</html>
