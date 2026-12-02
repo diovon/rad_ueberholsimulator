@@ -10,6 +10,8 @@ oder in der Stadt.
 Die Simulation ist eine einzige Webseite (Three.js + WebXR). Sie läuft direkt im Browser
 der Meta Quest, auch auf der Quest 1, ohne Installation und ohne Entwicklermodus. Daher ist eine Internetverbindung erforderlich.
 
+Die Simulation wurde mit Hilfe von Claude erstellt und manuell überprüft.
+
 [[file:screenshot.png]]
 
 * Funktionen
